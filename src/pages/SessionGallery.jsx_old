@@ -1,0 +1,103 @@
+import React, { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import { supabase } from "../supabaseClient";
+
+export default function SessionGallery() {
+  const { sessionId } = useParams();
+  const [session, setSession] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedPhoto, setSelectedPhoto] = useState(null);
+
+  // Charger la séance + ses photos
+  useEffect(() => {
+    async function loadSession() {
+      setLoading(true);
+
+      // Charger la séance
+      const { data: sessionData, error: sessionError } = await supabase
+        .from("sessions")
+        .select("*")
+        .eq("id", sessionId)
+        .single();
+
+      if (sessionError) {
+        console.error("Erreur session :", sessionError);
+        return;
+      }
+      setSession(sessionData);
+
+      // Charger les photos
+      const { data: photosData, error: photosError } = await supabase
+        .from("photos")
+        .select("*")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: true });
+
+      if (photosError) {
+        console.error("Erreur photos :", photosError);
+        return;
+      }
+
+      setPhotos(photosData);
+      setLoading(false);
+    }
+
+    loadSession();
+  }, [sessionId]);
+
+  if (loading) return <p className="p-6">Chargement...</p>;
+
+  return (
+    <div className="p-6 max-w-5xl mx-auto">
+      {/* Titre de la séance */}
+      <h1 className="text-2xl font-bold mb-4">
+        Séance : {session ? session.title : "?"}
+      </h1>
+
+      <p className="text-gray-600 mb-6">{session?.description}</p>
+
+      {/* Grille de photos */}
+      {photos.length === 0 ? (
+        <p className="text-gray-600">Aucune photo disponible pour cette séance.</p>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+          {photos.map((photo) => (
+            <div key={photo.id} className="group cursor-pointer">
+              <img
+                src={photo.image_url}
+                alt="photo"
+                className="rounded shadow-md group-hover:opacity-80 transition"
+                onClick={() => setSelectedPhoto(photo.image_url)}
+              />
+
+              {/* Bouton Télécharger */}
+              <a
+                href={photo.image_url}
+                download
+                className="block text-center mt-2 text-sm text-blue-600 hover:underline"
+              >
+                Télécharger
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Lightbox : prévisualisation plein écran */}
+      {selectedPhoto && (
+        <div
+          className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50"
+          onClick={() => setSelectedPhoto(null)}
+        >
+          <img
+            src={selectedPhoto}
+            alt="full"
+            className="max-w-[90%] max-h-[90%] rounded shadow-lg"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+

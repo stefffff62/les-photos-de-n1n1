@@ -1,0 +1,105 @@
+import { useEffect, useState } from "react";
+import { supabase } from "../../supabaseClient";
+import { useNavigate } from "react-router-dom";
+
+export default function ClientSessions() {
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    loadSessions();
+  }, []);
+
+  async function loadSessions() {
+    setLoading(true);
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session) {
+      navigate("/client/login");
+      return;
+    }
+
+    const { data: sessions } = await supabase
+     .from("sessions")
+     .select("*")
+     .eq("owner_id", user.id);
+    
+    
+    const userId = session.user.id;
+
+    const { data, error } = await supabase
+      .from("sessions")
+      .select("id, name, created_at, cover_url, photo_count")
+      .eq("client_id", userId)
+      .order("created_at", { ascending: false });
+
+    if (error) console.error(error);
+    else setSessions(data);
+
+    setLoading(false);
+  }
+
+  if (loading)
+    return (
+      <div className="min-h-screen flex items-center justify-center text-gray-500">
+        Chargement...
+      </div>
+    );
+
+  return (
+    <div className="min-h-screen bg-gray-100 p-6">
+      <h1 className="text-3xl font-bold mb-6 text-gray-800">
+        Vos séances photos 📸
+      </h1>
+
+      {sessions.length === 0 && (
+        <p className="text-gray-600 text-lg">
+          Aucune séance disponible pour le moment.
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        {sessions.map((session) => (
+          <div
+            key={session.id}
+            onClick={() => navigate(`/client/sessions/${session.id}`)}
+            className="cursor-pointer bg-white rounded-xl shadow-md hover:shadow-xl transition p-4 border group"
+          >
+            <div className="aspect-video w-full overflow-hidden rounded-lg">
+              <img
+                src={
+                  session.cover_url ||
+                  "https://via.placeholder.com/600x400?text=Pas+d%27aperçu"
+                }
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            </div>
+
+            <h2 className="text-xl font-bold mt-4 text-gray-800 group-hover:text-blue-600 transition">
+              {session.name}
+            </h2>
+
+            <p className="text-gray-500 text-sm mt-1">
+              {new Date(session.created_at).toLocaleDateString("fr-FR")}
+            </p>
+
+            <div className="flex justify-between items-center mt-3">
+              <span className="text-sm text-gray-600">
+                {session.photo_count || 0} photos
+              </span>
+
+              <span className="text-blue-600 text-sm font-bold group-hover:translate-x-1 transition">
+                Voir →
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+

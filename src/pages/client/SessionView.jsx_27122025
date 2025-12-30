@@ -1,0 +1,353 @@
+/*
+File: src/pages/Client/SessionView.jsx
+Project: LesPhotosDeN1N1
+
+But: place this file at: src/pages/Client/SessionView.jsx
+
+What it does:
+- Affiche une séance photo côté client (lecture seule)
+- Récupère la session (sessions) et ses photos (photos) depuis Supabase
+- Comporte 3 variantes d'affichage basées sur `design_version` de la session :
+  - B : Grid standard
+  - C : Carrousel horizontal avec miniatures
+  - D : Masonry (CSS columns)
+- Affiche un lightbox simple (modal) pour visualiser une image en grand
+- Propose le téléchargement d'une photo (récupère l'URL publique stockée dans photos.image_url)
+
+Usage:
+- Via React Router: <Route path="/session/:sessionId" element={<SessionView />} />
+- Ou appeler <SessionView sessionId={"..."} /> en lui passant la sessionId en prop.
+
+Pré-requis:
+- Un fichier `src/supabaseClient.js` exportant `supabase` configuré.
+- Tables SQL `sessions` et `photos` avec au moins :
+  sessions(id, owner_id, title, description, design_version, date)
+  photos(id, session_id, image_url, storage_path, file_name, caption)
+
+Sécurité / RLS:
+- Ce composant suppose que les policies Supabase empêchent l'accès non autorisé.
+
+*/
+
+import React, { useEffect, useState } from "react";
+import { supabase } from "../../supabaseClient";
+import { useParams } from "react-router-dom";
+
+export default function SessionView({ sessionId: propSessionId }) {
+
+    console.log(
+  "✅ SessionView.jsx chargé",
+  {
+    fichier: "src/pages/Client/SessionView.jsx",
+    sessionIdProp: propSessionId,
+  }
+);
+
+    console.log("📦 Bucket utilisé :", "NOM_REEL_DU_BUCKET");
+    console.log("📂 storage_path :", photo.storage_path);
+
+  const params = useParams?.();
+  const sessionId = propSessionId || params?.sessionId || null;
+
+  const [session, setSession] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Lightbox
+  const [lightboxIndex, setLightboxIndex] = useState(-1);
+
+  useEffect(() => {
+    console.log("📸 useEffect SessionView déclenché pour sessionId:", sessionId);
+    if (!sessionId) {
+      setError("Aucun sessionId fourni.");
+      setLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadSessionAndPhotos() {
+      setLoading(true);
+      setError(null);
+
+      try {
+        const { data: sessionData, error: sessionError } = await supabase
+          .from("sessions")
+          .select("id, title, description, design_version, date")
+          .eq("id", sessionId)
+          .single();
+
+        if (sessionError) throw sessionError;
+        if (!sessionData) throw new Error("Séance introuvable.");
+
+        const { data: photosData, error: photosError } = await supabase
+          .from("photos")
+          .select("id, storage_path, file_name, caption")
+          .eq("session_id", sessionId)
+          .order("id", { ascending: true });
+
+        if (photosError) throw photosError;
+
+        
+
+    // rajout 1712
+         const photosWithUrls = await Promise.all(
+  (photosData || []).map(async (photo) => {
+    const { data, error } = await supabase.storage
+      .from("session-photos") //bucket corrigé
+      .createSignedUrl(photo.storage_path, 3600); // 1h
+
+    if (error) {
+      console.error("Signed URL error", error);
+      return { ...photo, image_url: null };
+    }
+
+    return {
+      ...photo,
+      image_url: data.signedUrl,
+    };
+  })
+);
+
+if (mounted) {
+          setSession(sessionData);
+         // setPhotos(photosData || []);
+          setPhotos(photosWithUrls);
+
+        }
+
+      } catch (err) {
+        console.error(err);
+        if (mounted) setError(err.message || "Erreur lors du chargement.");
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    }
+
+    loadSessionAndPhotos();
+
+    return () => {
+      mounted = false;
+    };
+  }, [sessionId]);
+
+  function openLightbox(i) {
+    setLightboxIndex(i);
+    document.body.style.overflow = "hidden";
+  }
+  function closeLightbox() {
+    setLightboxIndex(-1);
+    document.body.style.overflow = "auto";
+  }
+  function prevLightbox() {
+    setLightboxIndex((i) => (i > 0 ? i - 1 : i));
+  }
+  function nextLightbox() {
+    setLightboxIndex((i) => (i < photos.length - 1 ? i + 1 : i));
+  }
+
+  async function downloadPhoto(photo) {
+    // `photo.image_url` est supposée être une URL publique ou signée
+    // On crée un lien et on déclenche le téléchargement
+    try {
+      const url = photo.image_url;
+      if (!url) throw new Error("URL absente.");
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = photo.file_name || "photo.jpg";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      console.error("Téléchargement échoué", err);
+      setError("Impossible de télécharger la photo.");
+    }
+  }
+
+  // Renderers pour designs
+  function RenderDesignB() {
+    // Grid simple
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {photos.map((p, i) => (
+          <div key={p.id} className="relative">
+            <img
+              src={p.image_url}
+              alt={p.caption || p.file_name}
+              className="w-full h-48 object-cover rounded cursor-pointer"
+              onClick={() => openLightbox(i)}
+            />
+            <button
+              onClick={() => downloadPhoto(p)}
+              className="absolute top-2 right-2 bg-black/60 text-white text-sm px-2 py-1 rounded"
+            >
+              Télécharger
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  function RenderDesignC() {
+    // Carrousel horizontal simple
+    return (
+      <div className="space-y-4">
+        <div className="overflow-x-auto whitespace-nowrap py-2">
+          {photos.map((p, i) => (
+            <div
+              key={p.id}
+              className="inline-block mr-3 align-top"
+              style={{ width: 320 }}
+            >
+              <img
+                src={p.image_url}
+                alt={p.caption || p.file_name}
+                className="w-full h-64 object-cover rounded cursor-pointer"
+                onClick={() => openLightbox(i)}
+              />
+              <div className="mt-2 flex justify-between items-center">
+                <div className="text-sm truncate">{p.file_name}</div>
+                <button
+                  onClick={() => downloadPhoto(p)}
+                  className="text-sm px-2 py-1 border rounded"
+                >
+                  ↓
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Miniatures */}
+        <div className="flex gap-2 overflow-x-auto">
+          {photos.map((p, i) => (
+            <img
+              key={p.id}
+              src={p.image_url}
+              alt="mini"
+              className="w-20 h-12 object-cover rounded cursor-pointer border"
+              onClick={() => openLightbox(i)}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  function RenderDesignD() {
+    // Masonry with CSS columns
+    return (
+      <div className="columns-1 sm:columns-2 lg:columns-3 gap-4 space-y-4">
+        {photos.map((p, i) => (
+          <div key={p.id} className="break-inside-avoid">
+            <img
+              src={p.image_url}
+              alt={p.caption || p.file_name}
+              className="w-full mb-2 rounded cursor-pointer"
+              onClick={() => openLightbox(i)}
+            />
+            <div className="flex justify-between items-center text-sm">
+              <div className="truncate">{p.file_name}</div>
+              <button
+                onClick={() => downloadPhoto(p)}
+                className="text-sm px-2 py-1 border rounded"
+              >
+                ↓
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto">
+      {loading ? (
+        <div className="text-center py-12">Chargement...</div>
+      ) : error ? (
+        <div className="text-center text-red-600">{error}</div>
+      ) : !session ? (
+        <div className="text-center">Séance introuvable.</div>
+      ) : (
+        <>
+          <header className="mb-6">
+            <h1 className="text-2xl font-bold">{session.title}</h1>
+            {session.description && (
+              <p className="text-gray-600 mt-1">{session.description}</p>
+            )}
+            <div className="text-sm text-gray-500 mt-1">Design : {session.design_version}</div>
+          </header>
+
+          <main className="mb-6">
+            {photos.length === 0 ? (
+              <div className="text-center text-gray-600">Aucune photo disponible.</div>
+            ) : session.design_version === "C" ? (
+              <RenderDesignC />
+            ) : session.design_version === "D" ? (
+              <RenderDesignD />
+            ) : (
+              <RenderDesignB />
+            )}
+          </main>
+
+          {/* Lightbox modal */}
+          {lightboxIndex >= 0 && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+              onClick={closeLightbox}
+            >
+              <div className="relative max-w-5xl w-full" onClick={(e) => e.stopPropagation()}>
+                <img
+                  src={photos[lightboxIndex].image_url}
+                  alt={photos[lightboxIndex].caption || photos[lightboxIndex].file_name}
+                  className="w-full max-h-[80vh] object-contain rounded"
+                />
+
+                <button
+                  onClick={closeLightbox}
+                  className="absolute top-3 right-3 bg-white/90 rounded px-3 py-1"
+                >
+                  Fermer
+                </button>
+
+                <div className="absolute left-3 top-1/2 -translate-y-1/2">
+                  <button
+                    onClick={prevLightbox}
+                    className="bg-white/90 rounded px-3 py-1 mr-2"
+                  >
+                    ‹
+                  </button>
+                </div>
+
+                <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                  <button
+                    onClick={nextLightbox}
+                    className="bg-white/90 rounded px-3 py-1"
+                  >
+                    ›
+                  </button>
+                </div>
+
+                <div className="mt-2 flex justify-between items-center text-sm text-white">
+                  <div className="truncate">{photos[lightboxIndex].file_name}</div>
+                  <div>
+                    <button
+                      onClick={() => downloadPhoto(photos[lightboxIndex])}
+                      className="bg-white/90 text-black rounded px-3 py-1"
+                    >
+                      Télécharger
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,82 @@
+// src/pages/SessionDetail.jsx
+// Affiche :
+// - La couverture de la séance
+// - Titre + description + date + infos
+// - Une galerie photo (Design B par défaut)
+// - Chargement depuis Supabase
+
+import React, { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import { supabase } from "../supabaseClient";
+import GalleryB from "../components/GalleryB";
+
+export default function SessionDetail() {
+  const { sessionId } = useParams();
+  const [session, setSession] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function load() {
+      if (!sessionId) return;
+
+      // Charger la séance
+      const { data: sessionData, error: sessionError } = await supabase
+        .from("sessions")
+        .select("*")
+        .eq("id", sessionId)
+        .single();
+
+      // Charger les photos
+      const { data: photosData } = await supabase
+        .from("photos")
+        .select("*")
+        .eq("session_id", sessionId);
+
+      setSession(sessionData);
+      setPhotos(photosData || []);
+      setLoading(false);
+    }
+
+    load();
+  }, [sessionId]);
+
+  if (loading) return <p className="p-6 text-gray-600">Chargement...</p>;
+
+  if (!session)
+    return <p className="p-6 text-red-500">Séance introuvable.</p>;
+
+  const cover = session.cover_url || (photos[0] && photos[0].image_url);
+
+  return (
+    <div className="max-w-6xl mx-auto p-4 space-y-10">
+      {/* --- COVER IMAGE --- */}
+      {cover && (
+        <div className="w-full h-80 rounded-xl overflow-hidden shadow-lg">
+          <img
+            src={cover}
+            alt="Couverture séance"
+            className="w-full h-full object-cover"
+          />
+        </div>
+      )}
+
+      {/* --- SESSION INFO --- */}
+      <div className="space-y-2">
+        <h1 className="text-3xl font-bold text-gray-900">{session.title}</h1>
+
+        <p className="text-gray-600 whitespace-pre-line">
+          {session.description || "Aucune description disponible."}
+        </p>
+
+        <div className="text-sm text-gray-500 pt-2 border-t mt-3">
+          <p>Date : {session.date || "Non renseignée"}</p>
+          <p>Nombre de photos : {photos.length}</p>
+        </div>
+      </div>
+
+      {/* --- GALLERY (Design B par défaut) --- */}
+      <GalleryB title="Galerie" photos={photos} />
+    </div>
+  );
+}

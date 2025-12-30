@@ -1,0 +1,18 @@
+.masonry-grid {
+  display: flex;
+  margin-left: -16px; /* espacement */
+  width: auto;
+}
+
+.masonry-grid_column {
+  padding-left: 16px;
+  background-clip: padding-box;
+}
+
+.masonry-grid_column > img {
+  margin-bottom: 16px;
+  width: 100%;
+  display: block;
+  border-radius: 12px;
+}
+
